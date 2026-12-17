@@ -84,15 +84,53 @@ nepal-tourism-analytics/
 ## 🚀 Installation (XAMPP)
 
 1. **Clone the repository** into your XAMPP `htdocs` folder:
-   git clone https://github.com/diyaanp11/nepal-tourism-analytics
 
-2. **Start Apache and MySQL in the XAMPP Control Panel.**
-3. **Database Setup**: Create a database named nepal_tourism in phpMyAdmin and import database/schema.sql.
-4. **Configuration**: Ensure config/config.php matches your local MySQL credentials (default is root with no password).
-5. **Run**: Visit http://localhost/nepal-tourism/
+   ```bash
+   cd C:\xampp\htdocs
+   git clone https://github.com/diyaanp11/nepal-tourism-analytics.git nepal-tourism
+   ```
 
+2. **Start Apache and MySQL** in the XAMPP Control Panel.
+
+3. **Database Setup:** Create a database named `nepal_tourism` in phpMyAdmin and import `database/schema.sql`.  
+   The schema includes seed rows for roles (`admin`, `researcher`, `tourist`) and interest types (`Trekking`, `Cultural`, `Wildlife`, `Adventure`, `Pilgrimage`), so you do not need to create these manually.
+
+4. **Create the first admin user** via the CLI seeder:
+
+   ```bash
+   cd C:\xampp\htdocs\nepal-tourism
+   php database/seed_admin.php admin@example.com ChangeMe123 "Site Admin"
+   ```
+
+   Expected output: `Admin created. id=1, email=admin@example.com`
+
+5. **Configuration:** The default `config/config.php` uses `root` with no password (XAMPP default). If your setup differs, edit it directly, or create a `config/config.local.php` that returns an override array:
+
+   ```php
+   <?php
+   return ['db' => ['user' => 'root', 'pass' => 'your_password']];
+   ```
+
+6. **Run:** Visit `http://localhost/nepal-tourism/` — you'll see the landing page with Sign Up and Log In buttons.
 
 ## 🧪 Testing
-The mathematical logic is decoupled from the database to allow pure unit testing. To verify the algorithmic accuracy, run:
-**php tests/analytics_test.php**
-*Expected Output: PASSED: 87, FAILED: 0 (Tests cover Forecast, Best Months, Lifecycle, Entropy Weights, and Recommender Reasons).*
+
+The mathematical logic is decoupled from the database to allow pure unit testing. To verify algorithmic accuracy, run:
+
+```bash
+cd C:\xampp\htdocs\nepal-tourism
+php tests/analytics_test.php
+```
+
+**Expected output:**
+
+```text
+PASSED: 87
+FAILED: 0
+```
+
+The 87 assertions cover Forecast (linear series, missing-month series), Best Months, Lifecycle Classification, Entropy Weights, YoY Growth, and Recommender Reasons and Scores.
+
+---
+
+*Developed as a final-semester project for the Bachelor in Computer Application (BCA) at Tribhuvan University.*
