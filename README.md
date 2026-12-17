@@ -8,59 +8,76 @@
 A full-stack decision-support system designed to analyze Nepal's tourism data and provide personalized destination recommendations. Built entirely from scratch using a custom PHP MVC architecture, without heavy frameworks or external CDNs.
 
 ## 📖 About the Project
+
 Nepal's tourism data is publicly available but locked inside complex PDF reports and unformatted spreadsheets. This system solves two major problems:
-1. **For Researchers:** Transforms raw government data into interactive dashboards, calculating seasonal trends, market share, and demand forecasts.
+
+1. **For Researchers:** Transforms raw government data into interactive dashboards, calculating national trends, destination market share, and national demand forecasts, alongside a macro-economic Business Intelligence table.
 2. **For Tourists:** Uses a dynamic, **Entropy-Weighted Algorithm** to recommend the top 5 destinations based on their specific interests, budget, and travel month.
 
 ## ✨ Key Features (Role-Based)
 
 ### 👨‍💻 Admin
-*   **CSV Data Importer:** Upload real government data with strict row-by-row validation (rejects invalid dates, negative arrivals, and mismatched headers).
-*   **Destination Management:** Auto-creates "Pending" destinations from CSV imports. Admin can upload photos, set NPR costs, assign regions, and approve them.
-*   **System Logs:** Tracks every import and user action for accountability.
+
+- **CSV Data Importer:** Upload real government data (National Monthly Arrivals, Arrivals by Nationality, Arrivals by Purpose, Annual Destination Demand, Foreign Exchange Earnings) with strict row-by-row validation and header verification.
+- **Destination Management:** Auto-creates "Pending" destinations from CSV imports. Admin can upload photos, set NPR costs, assign regions, define Best Months, and activate destinations.
+- **Import Management:** View any import's data, toggle imports active/inactive (destination demand is locked active for integrity), and delete duplicate log entries.
+- **System Logs:** Tracks every import, activation, deletion, and user action for accountability.
 
 ### 📊 Researcher
-*   **Analytics Dashboard:** 5 interactive charts including an Arrival Trend line chart, Seasonal Heatmap, Lifecycle Scatter Plot (BCG Matrix), Nationality Mix donut chart, and Demand Forecast bar chart.
-*   **Auto-Generated Insights:** Plain-English descriptions generated dynamically under every chart so non-experts can understand the data.
-*   **Export Options:** Export filtered data to CSV, or use the custom print stylesheet to generate a clean PDF report (hides the sidebar and buttons).
+
+- **Analytics Dashboard:** Interactive charts — Arrival Trend (line), Nationality Mix (donut), Purpose Mix (bar), Lifecycle Scatter Plot (BCG Matrix), National Demand Forecast (bar) — plus a **Business Intelligence table for Foreign Exchange Earnings** across fiscal years.
+- **Auto-Generated Insights:** Plain-English descriptions generated dynamically under every chart so non-experts can understand the data.
+- **Export Options:** Export filtered data to CSV, or use the custom print stylesheet to generate a clean PDF report (hides the sidebar, navbar, and buttons).
 
 ### 🏖️ Tourist
-*   **Netflix-Style Dashboard:** Horizontally scrolling rows of destination cards with visual star ratings and match percentages.
-*   **Personalized Recommendations:** The system dynamically calculates the weight of 5 factors (Interest, Season, Budget, Popularity, Rating) using Shannon Entropy.
-*   **Interactions:** Save destinations to Favourites, write 1-5 star reviews, and view locations on Google Maps.
+
+- **Netflix-Style Dashboard:** Horizontally scrolling rows of destination cards with visual star ratings and match percentages.
+- **Personalized Recommendations:** The system dynamically calculates the weight of 5 factors (Interest, Season, Budget, Popularity, Rating) using Shannon Entropy.
+- **Discovery:** Keyword search by destination name or type, plus type filters.
+- **Interactions:** Save destinations to Favourites, write 1–5 star interactive reviews, view locations on Google Maps, and see newly-activated destinations appear live via AJAX polling.
+- **Country-Aware Budget:** Budget is entered in NPR "from Kathmandu" (excludes international airfare); a country multiplier adjusts costs for SAARC nationals.
 
 ## 🧠 The Algorithms (Mathematical Core)
-The system features 5 algorithms implemented from scratch and mathematically verified via CLI tests:
-1.  **Seasonal Index:** Calculates peak, shoulder, and low seasons for each destination.
-2.  **Destination Lifecycle (BCG Matrix):** Classifies destinations into Star, Question Mark, Cash Cow, or Dog based on YoY growth and market share.
-3.  **Demand Forecast:** Uses Multiplicative Classical Decomposition (Trend × Season) to predict next month's arrivals.
-4.  **Recommendation Score:** Uses **Shannon Entropy** to calculate weights based on data variance. No arbitrary hardcoded weights!
-5.  **YoY Growth:** Tracks year-over-year performance for national and destination-level data.
+
+Five algorithms implemented from scratch and mathematically verified via CLI tests:
+
+1. **Seasonal Index:** Calculates national peak, shoulder, and low seasons used internally by the forecast.
+2. **Destination Lifecycle (BCG Matrix):** Classifies destinations into Star, Question Mark, Cash Cow, or Dog based on Year-over-Year growth and market share.
+3. **Demand Forecast:** Uses Multiplicative Classical Decomposition (Trend × Season) with OLS linear regression to predict next month's **national** arrivals.
+4. **Recommendation Score:** Uses **Shannon Entropy** to calculate criterion weights from data variance. No arbitrary hardcoded weights.
+5. **YoY Growth:** Tracks year-over-year performance for national and destination-level data.
 
 ## 🛡️ Security & Architecture
-*   **Custom MVC:** No frameworks used. Clean separation of Controllers, Views, and Models.
-*   **Repository Pattern:** Database queries are completely decoupled from the analytical math (Service Layer).
-*   **Security Best Practices:**
-    *   **SQL Injection:** Prevented via PDO Prepared Statements.
-    *   **XSS Protection:** Outputs escaped using `htmlspecialchars()` and `image_src()`.
-    *   **CSRF:** Tokens on every POST form.
-    *   **File Uploads:** Validated via `getimagesize()` and randomized filenames.
-    *   **RBAC:** Strict Role-Based Access Control via `Auth::requireRole()`.
+
+- **Custom MVC:** No frameworks used. Clean separation of Controllers, Views, and Models.
+- **Service-Repository Pattern:** Database queries are completely decoupled from the analytical math (Service Layer).
+- **Security Best Practices:**
+  - **SQL Injection:** Prevented via PDO Prepared Statements.
+  - **XSS Protection:** Outputs escaped using `htmlspecialchars()` and `image_src()`.
+  - **CSRF:** Tokens on every POST form.
+  - **File Uploads:** Validated via `getimagesize()` (real MIME type) with randomized filenames.
+  - **RBAC:** Strict Role-Based Access Control via `Auth::requireRole()`.
 
 ## 📂 Folder Structure
-nepal-tourism-analytics/
+
 ```text
+nepal-tourism-analytics/
 ├── app/
 │   ├── Controllers/    # Admin, Researcher, Tourist, and Auth controllers
 │   ├── Core/           # Router, Database, Session, CSRF, Auth
 │   ├── Models/         # Data models
-│   ├── Services/       # Analytics & Recommendation Algorithms
+│   ├── Services/       # Analytics & Recommendation Algorithms + Repositories
 │   └── Views/          # UI Templates
-├── assets/             # Custom CSS, Vanilla JS, Local Chart.js
+├── assets/
+│   ├── css/            # Custom stylesheet
+│   ├── js/             # Vanilla JS (app.js, researcher.js)
+│   ├── img/            # Placeholder + landing hero image
+│   ├── uploads/        # Uploaded destination images
+│   └── vendor/chartjs/ # Local Chart.js UMD build (offline)
 ├── config/             # Application configuration
-├── database/           # Schema and Seeder scripts
-├── storage/            # Logs and CSV imports
-├── tests/              # CLI Analytics Tests
+├── database/           # schema.sql (22 tables, with seed rows) and seed_admin.php
+├── storage/            # Logs and temporary CSV imports
+├── tests/              # CLI Analytics Tests (87 assertions)
 └── index.php           # Front Controller
 ```
 
