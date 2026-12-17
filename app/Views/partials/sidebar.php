@@ -46,8 +46,10 @@ function isActive(string $path, string $currentUri): string {
                 </div>
 
                 <div style="margin-bottom: 1.25rem;">
-                    <label class="form-label" style="font-size: 12px; margin-bottom: 0.4rem; font-weight: 600; color: #495057;">Max Budget (NPR)</label>
+                    <!-- CLEAR BUDGET LABEL HERE -->
+                    <label class="form-label" style="font-size: 12px; margin-bottom: 0.4rem; font-weight: 600; color: #495057;">Budget from Kathmandu (NPR)</label>
                     <input type="number" name="budget" class="form-control" min="0" step="100" value="<?= $budgetVal ?>" placeholder="e.g. 5000" style="font-size: 13px; padding: 8px;">
+                    <div style="font-size: 11px; color: #6c757d; margin-top: 4px;">*The recommendation engine excludes international airfare.Includes local transportation and permits only.</div>
                 </div>
 
                 <div style="margin-bottom: 1.25rem;">

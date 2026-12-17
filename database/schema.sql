@@ -1,16 +1,18 @@
 -- =============================================================================
 -- database/schema.sql
--- Nepal Tourism Analytics - MySQL 8.0, InnoDB, utf8mb4_unicode_ci
--- 21 tables. Drops and recreates on run (development only).
+-- Nepal Tourism Analytics — MySQL 8.0 / MariaDB, InnoDB, utf8mb4_unicode_ci
 --
--- Design notes:
---   * Real data only. No simulated or demo rows exist in this schema.
---   * Currency: budget_npr and avg_cost_npr store Nepali Rupees (NPR).
---   * destinations.status ENUM('pending','active','inactive') default 'pending'
---     drives the CSV-import auto-create workflow.
---   * destinations.region_id is NULLABLE so auto-created pending rows do not
---     need a region; chk_destinations_active_has_region enforces that an
---     active destination always has a region.
+-- FINAL VERSION — includes:
+--   * 22 tables
+--   * countries.code NULLABLE (import allows codes without ISO-2)
+--   * destinations.image + activated_at
+--   * import_history.type + is_active
+--   * import_id on monthly_arrivals, arrivals_by_nationality,
+--     arrivals_by_purpose, destination_demand, fx_earnings
+--   * destination_demand ANNUAL (no month column)
+--   * fx_earnings table for BI
+--   * tourist_profiles.country_id (SAARC pricing)
+--   * Seed data: roles + interest_types
 -- =============================================================================
 
 CREATE DATABASE IF NOT EXISTS nepal_tourism
@@ -21,6 +23,7 @@ USE nepal_tourism;
 
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS fx_earnings;
 DROP TABLE IF EXISTS settings;
 DROP TABLE IF EXISTS system_logs;
 DROP TABLE IF EXISTS import_history;
@@ -55,10 +58,10 @@ CREATE TABLE roles (
     UNIQUE KEY uq_roles_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 2. countries
+-- 2. countries (code nullable — imports don't always have ISO-2 codes)
 CREATE TABLE countries (
     id         SMALLINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    code       CHAR(2)           NOT NULL,
+    code       CHAR(2)           NULL,
     name       VARCHAR(64)       NOT NULL,
     is_active  TINYINT(1)        NOT NULL DEFAULT 1,
     PRIMARY KEY (id),
@@ -109,7 +112,7 @@ CREATE TABLE users (
         ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 7. tourist_profiles (budget in NPR)
+-- 7. tourist_profiles (country_id used for SAARC pricing multiplier)
 CREATE TABLE tourist_profiles (
     id            INT UNSIGNED       NOT NULL AUTO_INCREMENT,
     user_id       INT UNSIGNED       NOT NULL,
@@ -142,17 +145,19 @@ CREATE TABLE tourist_interests (
         FOREIGN KEY (interest_type_id) REFERENCES interest_types (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 9. destinations (cost in NPR; status lifecycle; region_id nullable for pending)
+-- 9. destinations
 CREATE TABLE destinations (
     id              INT UNSIGNED       NOT NULL AUTO_INCREMENT,
     region_id       TINYINT UNSIGNED   NULL,
     name            VARCHAR(120)       NOT NULL,
     slug            VARCHAR(140)       NOT NULL,
     description     TEXT               NULL,
+    image           VARCHAR(500)       NULL,
     latitude        DECIMAL(9,6)       NULL,
     longitude       DECIMAL(9,6)       NULL,
     avg_cost_npr    DECIMAL(12,2)      NOT NULL DEFAULT 0.00,
     status          ENUM('pending','active','inactive') NOT NULL DEFAULT 'pending',
+    activated_at    DATETIME           NULL,
     created_by      INT UNSIGNED       NULL,
     created_at      DATETIME           NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      DATETIME           NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -202,56 +207,62 @@ CREATE TABLE destination_aliases (
         FOREIGN KEY (destination_id) REFERENCES destinations (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 13. monthly_arrivals (national totals)
+-- 13. monthly_arrivals (national, with import_id)
 CREATE TABLE monthly_arrivals (
     id        INT UNSIGNED      NOT NULL AUTO_INCREMENT,
     year      SMALLINT UNSIGNED NOT NULL,
     month     TINYINT UNSIGNED  NOT NULL,
     arrivals  INT UNSIGNED      NOT NULL,
+    import_id INT UNSIGNED      NULL,
     PRIMARY KEY (id),
     UNIQUE KEY uq_monthly_arrivals (year, month),
+    KEY idx_monthly_arrivals_import (import_id),
     CONSTRAINT chk_monthly_arrivals_month CHECK (month BETWEEN 1 AND 12)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 14. arrivals_by_nationality (annual)
+-- 14. arrivals_by_nationality (annual, with import_id)
 CREATE TABLE arrivals_by_nationality (
     id          INT UNSIGNED       NOT NULL AUTO_INCREMENT,
     year        SMALLINT UNSIGNED  NOT NULL,
     country_id  SMALLINT UNSIGNED  NOT NULL,
     arrivals    INT UNSIGNED       NOT NULL,
+    import_id   INT UNSIGNED       NULL,
     PRIMARY KEY (id),
     UNIQUE KEY uq_arrivals_by_nationality (year, country_id),
     KEY idx_arrivals_by_nationality_country (country_id),
+    KEY idx_arrivals_by_nationality_import (import_id),
     CONSTRAINT fk_arrivals_by_nationality_country
         FOREIGN KEY (country_id) REFERENCES countries (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 15. arrivals_by_purpose (annual)
+-- 15. arrivals_by_purpose (annual, with import_id)
 CREATE TABLE arrivals_by_purpose (
     id          INT UNSIGNED      NOT NULL AUTO_INCREMENT,
     year        SMALLINT UNSIGNED NOT NULL,
     purpose_id  TINYINT UNSIGNED  NOT NULL,
     arrivals    INT UNSIGNED      NOT NULL,
+    import_id   INT UNSIGNED      NULL,
     PRIMARY KEY (id),
     UNIQUE KEY uq_arrivals_by_purpose (year, purpose_id),
     KEY idx_arrivals_by_purpose_purpose (purpose_id),
+    KEY idx_arrivals_by_purpose_import (import_id),
     CONSTRAINT fk_arrivals_by_purpose_purpose
         FOREIGN KEY (purpose_id) REFERENCES purposes (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 16. destination_demand (monthly per destination, real imported data only)
+-- 16. destination_demand (ANNUAL — no month column, with import_id)
 CREATE TABLE destination_demand (
     id              INT UNSIGNED      NOT NULL AUTO_INCREMENT,
     destination_id  INT UNSIGNED      NOT NULL,
     year            SMALLINT UNSIGNED NOT NULL,
-    month           TINYINT UNSIGNED  NOT NULL,
     arrivals        INT UNSIGNED      NOT NULL,
+    import_id       INT UNSIGNED      NULL,
     PRIMARY KEY (id),
-    UNIQUE KEY uq_destination_demand (destination_id, year, month),
-    KEY idx_destination_demand_year_month (year, month),
+    UNIQUE KEY uq_destination_annual_demand (destination_id, year),
+    KEY idx_destination_demand_year (year),
+    KEY idx_destination_demand_import (import_id),
     CONSTRAINT fk_destination_demand_destination
-        FOREIGN KEY (destination_id) REFERENCES destinations (id) ON DELETE CASCADE,
-    CONSTRAINT chk_destination_demand_month CHECK (month BETWEEN 1 AND 12)
+        FOREIGN KEY (destination_id) REFERENCES destinations (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 17. favourites
@@ -288,15 +299,17 @@ CREATE TABLE reviews (
     CONSTRAINT chk_reviews_rating CHECK (rating BETWEEN 1 AND 5)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 19. import_history
+-- 19. import_history (type + is_active for view/deactivate feature)
 CREATE TABLE import_history (
     id             INT UNSIGNED  NOT NULL AUTO_INCREMENT,
     admin_id       INT UNSIGNED  NOT NULL,
     filename       VARCHAR(255)  NOT NULL,
+    type           VARCHAR(50)   NOT NULL DEFAULT 'monthly_arrivals',
     rows_total     INT UNSIGNED  NOT NULL DEFAULT 0,
     rows_accepted  INT UNSIGNED  NOT NULL DEFAULT 0,
     rows_rejected  INT UNSIGNED  NOT NULL DEFAULT 0,
     status         ENUM('success','partial','failed') NOT NULL,
+    is_active      TINYINT(1)    NOT NULL DEFAULT 1,
     created_at     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_import_history_admin (admin_id),
@@ -328,3 +341,29 @@ CREATE TABLE settings (
     PRIMARY KEY (id),
     UNIQUE KEY uq_settings_key (setting_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 22. fx_earnings (BI table with import_id)
+CREATE TABLE fx_earnings (
+    id                      INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    fiscal_year             VARCHAR(10)  NOT NULL,
+    earnings_npr            BIGINT UNSIGNED NOT NULL,
+    pct_merchandise_exports DECIMAL(5,2) NULL,
+    pct_goods_services      DECIMAL(5,2) NULL,
+    pct_fx_reserves         DECIMAL(5,2) NULL,
+    pct_gdp                 DECIMAL(5,2) NULL,
+    import_id               INT UNSIGNED NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_fx_year (fiscal_year),
+    KEY idx_fx_earnings_import (import_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
+-- SEED DATA (structural lookups — NOT demo data)
+-- =============================================================================
+
+INSERT INTO interest_types (name) VALUES
+    ('Trekking'),
+    ('Cultural'),
+    ('Wildlife'),
+    ('Adventure'),
+    ('Pilgrimage');

@@ -85,10 +85,18 @@
             </div>
         </div>
 
+        <!-- UPDATED: Best Months Checkboxes -->
         <div class="mb-3">
-            <label class="form-label">Most Visited Months</label>
-            <input type="text" class="form-control" value="<?= e($bestMonths) ?>" disabled>
-            <div class="form-text">Calculated automatically from visitor data.</div>
+            <label class="form-label" style="font-weight: 600; color: #192b25;">Best Months to Visit</label>
+            <p style="font-size: 12px; color: #6c757d; margin-bottom: 0.5rem;">Select all months that are ideal for visiting this destination. This powers the Recommendation Engine.</p>
+            <div class="d-flex gap-3 flex-wrap" style="background: #f8f9fa; padding: 1rem; border-radius: 6px; border: 1px solid #dee2e6;">
+                <?php for ($m = 1; $m <= 12; $m++): ?>
+                    <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; width: 80px;">
+                        <input type="checkbox" name="best_months[]" value="<?= $m ?>" <?= in_array($m, $bestMonths) ? 'checked' : '' ?>>
+                        <?= date('M', mktime(0, 0, 0, $m, 1)) ?>
+                    </label>
+                <?php endfor; ?>
+            </div>
         </div>
 
         <button type="submit" class="btn btn-primary">Save Changes</button>

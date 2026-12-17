@@ -19,7 +19,6 @@ final class CsvImporter
         $currentYear = (int)date('Y');
         $errors = [];
         $createdLookups = [];
-        $affectedDestinations = [];
         $success = 0;
         $failed = 0;
         $lineNum = 0;
@@ -28,7 +27,8 @@ final class CsvImporter
             'monthly_arrivals'        => ['year', 'month', 'arrivals'],
             'arrivals_by_nationality' => ['year', 'country', 'arrivals'],
             'arrivals_by_purpose'     => ['year', 'purpose', 'arrivals'],
-            'destination_demand'      => ['destination_slug', 'destination_name', 'region_name', 'year', 'month', 'arrivals']
+            'destination_demand'      => ['destination_slug', 'destination_name', 'region_name', 'year', 'arrivals'],
+            'fx_earnings'             => ['fiscal_year', 'earnings_npr', 'pct_merchandise_exports', 'pct_goods_services', 'pct_fx_reserves', 'pct_gdp']
         ];
 
         if (!isset($expectedHeaders[$type])) {
@@ -36,7 +36,7 @@ final class CsvImporter
             return ['success' => false, 'message' => 'Invalid import type.'];
         }
 
-        $header = fgetcsv($handle);
+        $header = fgetcsv($handle, 0, ',', '"', '\\');
         $lineNum++;
         if (!$header) {
             fclose($handle);
@@ -54,7 +54,12 @@ final class CsvImporter
         $pdo->beginTransaction();
 
         try {
-            while (($row = fgetcsv($handle)) !== false) {
+            $cleanFilename = preg_replace('/^[a-zA-Z0-9]+_/', '', basename($filePath));
+            $log = $pdo->prepare("INSERT INTO import_history (admin_id, filename, type, rows_total, rows_accepted, rows_rejected, status) VALUES (?, ?, ?, 0, 0, 0, 'success')");
+            $log->execute([$adminId, $cleanFilename, $type]);
+            $importId = (int)$pdo->lastInsertId();
+
+            while (($row = fgetcsv($handle, 0, ',', '"', '\\')) !== false) {
                 $lineNum++;
                 
                 if (count($row) === 1 && empty($row[0])) continue;
@@ -68,6 +73,29 @@ final class CsvImporter
                 }
 
                 $data = array_combine($expectedHeaders[$type], array_map('trim', $row));
+
+                if ($type === 'fx_earnings') {
+                    $fy = $data['fiscal_year'];
+                    // FIX: Multiply by 1,000,000 because the CSV is in Millions
+                    $earnings = (float)$data['earnings_npr'] * 1000000; 
+                    
+                    if (empty($fy) || !is_numeric($data['earnings_npr'])) {
+                        $msg = "Line {$lineNum}: Invalid fiscal year or earnings value.";
+                        $errors[] = $msg; self::logRejection($adminId, $msg); $failed++; continue;
+                    }
+                    
+                    $stmt = $pdo->prepare("INSERT INTO fx_earnings (fiscal_year, earnings_npr, pct_merchandise_exports, pct_goods_services, pct_fx_reserves, pct_gdp, import_id) VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE earnings_npr = VALUES(earnings_npr), pct_merchandise_exports = VALUES(pct_merchandise_exports), pct_goods_services = VALUES(pct_goods_services), pct_fx_reserves = VALUES(pct_fx_reserves), pct_gdp = VALUES(pct_gdp), import_id = VALUES(import_id)");
+                    $stmt->execute([
+                        $fy, $earnings, 
+                        !empty($data['pct_merchandise_exports']) ? (float)$data['pct_merchandise_exports'] : null,
+                        !empty($data['pct_goods_services']) ? (float)$data['pct_goods_services'] : null,
+                        !empty($data['pct_fx_reserves']) ? (float)$data['pct_fx_reserves'] : null,
+                        !empty($data['pct_gdp']) ? (float)$data['pct_gdp'] : null,
+                        $importId
+                    ]);
+                    $success++;
+                    continue;
+                }
 
                 $year = $data['year'];
                 $month = $data['month'] ?? null;
@@ -90,8 +118,8 @@ final class CsvImporter
                 }
 
                 if ($type === 'monthly_arrivals') {
-                    $stmt = $pdo->prepare("INSERT INTO monthly_arrivals (year, month, arrivals) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE arrivals = VALUES(arrivals)");
-                    $stmt->execute([(int)$year, (int)$month, (int)$arrivals]);
+                    $stmt = $pdo->prepare("INSERT INTO monthly_arrivals (year, month, arrivals, import_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE arrivals = VALUES(arrivals), import_id = VALUES(import_id)");
+                    $stmt->execute([(int)$year, (int)$month, (int)$arrivals, $importId]);
                     $success++;
                 } 
                 elseif ($type === 'arrivals_by_nationality') {
@@ -100,11 +128,9 @@ final class CsvImporter
                         $msg = "Line {$lineNum}: Empty country name.";
                         $errors[] = $msg; self::logRejection($adminId, $msg); $failed++; continue;
                     }
-                    
                     $cStmt = $pdo->prepare("SELECT id FROM countries WHERE LOWER(name) = LOWER(?)");
                     $cStmt->execute([$countryName]);
                     $countryId = $cStmt->fetchColumn();
-                    
                     if (!$countryId) {
                         $insC = $pdo->prepare("INSERT INTO countries (name) VALUES (?)");
                         $insC->execute([$countryName]);
@@ -112,9 +138,8 @@ final class CsvImporter
                         $createdLookups[] = "Country: {$countryName}";
                         self::logLookupCreation($adminId, "Country: {$countryName}");
                     }
-                    
-                    $stmt = $pdo->prepare("INSERT INTO arrivals_by_nationality (year, country_id, arrivals) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE arrivals = VALUES(arrivals)");
-                    $stmt->execute([(int)$year, $countryId, (int)$arrivals]);
+                    $stmt = $pdo->prepare("INSERT INTO arrivals_by_nationality (year, country_id, arrivals, import_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE arrivals = VALUES(arrivals), import_id = VALUES(import_id)");
+                    $stmt->execute([(int)$year, $countryId, (int)$arrivals, $importId]);
                     $success++;
                 }
                 elseif ($type === 'arrivals_by_purpose') {
@@ -123,11 +148,9 @@ final class CsvImporter
                         $msg = "Line {$lineNum}: Empty purpose.";
                         $errors[] = $msg; self::logRejection($adminId, $msg); $failed++; continue;
                     }
-                    
                     $pStmt = $pdo->prepare("SELECT id FROM purposes WHERE LOWER(name) = LOWER(?)");
                     $pStmt->execute([$purpose]);
                     $purposeId = $pStmt->fetchColumn();
-                    
                     if (!$purposeId) {
                         $insP = $pdo->prepare("INSERT INTO purposes (name) VALUES (?)");
                         $insP->execute([ucfirst(strtolower($purpose))]);
@@ -135,9 +158,8 @@ final class CsvImporter
                         $createdLookups[] = "Purpose: {$purpose}";
                         self::logLookupCreation($adminId, "Purpose: {$purpose}");
                     }
-                    
-                    $stmt = $pdo->prepare("INSERT INTO arrivals_by_purpose (year, purpose_id, arrivals) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE arrivals = VALUES(arrivals)");
-                    $stmt->execute([(int)$year, $purposeId, (int)$arrivals]);
+                    $stmt = $pdo->prepare("INSERT INTO arrivals_by_purpose (year, purpose_id, arrivals, import_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE arrivals = VALUES(arrivals), import_id = VALUES(import_id)");
+                    $stmt->execute([(int)$year, $purposeId, (int)$arrivals, $importId]);
                     $success++;
                 }
                 elseif ($type === 'destination_demand') {
@@ -149,14 +171,10 @@ final class CsvImporter
                         $msg = "Line {$lineNum}: Empty destination slug or name.";
                         $errors[] = $msg; self::logRejection($adminId, $msg); $failed++; continue;
                     }
-                    
                     $dStmt = $pdo->prepare("
                         SELECT id FROM destinations WHERE slug = ? 
-                        UNION 
-                        SELECT id FROM destinations WHERE LOWER(name) = LOWER(?) 
-                        UNION 
-                        SELECT destination_id FROM destination_aliases WHERE LOWER(alias) = LOWER(?)
-                        LIMIT 1
+                        UNION SELECT id FROM destinations WHERE LOWER(name) = LOWER(?) 
+                        UNION SELECT destination_id FROM destination_aliases WHERE LOWER(alias) = LOWER(?) LIMIT 1
                     ");
                     $dStmt->execute([$slug, $name, $name]);
                     $destId = $dStmt->fetchColumn();
@@ -167,7 +185,6 @@ final class CsvImporter
                             $rStmt = $pdo->prepare("SELECT id FROM regions WHERE LOWER(name) = LOWER(?)");
                             $rStmt->execute([$regionName]);
                             $regionId = $rStmt->fetchColumn() ?: null;
-                            
                             if (!$regionId) {
                                 $insR = $pdo->prepare("INSERT INTO regions (name) VALUES (?)");
                                 $insR->execute([$regionName]);
@@ -180,14 +197,16 @@ final class CsvImporter
                         $insDest->execute([$slug, $name, $regionId, $adminId]);
                         $destId = $pdo->lastInsertId();
                     }
-
-                    $stmt = $pdo->prepare("INSERT INTO destination_demand (destination_id, year, month, arrivals) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE arrivals = VALUES(arrivals)");
-                    $stmt->execute([$destId, (int)$year, (int)$month, (int)$arrivals]);
+                    $stmt = $pdo->prepare("INSERT INTO destination_demand (destination_id, year, arrivals, import_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE arrivals = VALUES(arrivals), import_id = VALUES(import_id)");
+                    $stmt->execute([$destId, (int)$year, (int)$arrivals, $importId]);
                     $success++;
-                    
-                    $affectedDestinations[$destId] = true;
                 }
             }
+
+            $status = $failed > 0 ? ($success > 0 ? 'partial' : 'failed') : 'success';
+            $updateLog = $pdo->prepare("UPDATE import_history SET rows_total = ?, rows_accepted = ?, rows_rejected = ?, status = ? WHERE id = ?");
+            $updateLog->execute([$success + $failed, $success, $failed, $status, $importId]);
+
             $pdo->commit();
         } catch (Exception $e) {
             $pdo->rollBack();
@@ -197,19 +216,7 @@ final class CsvImporter
 
         fclose($handle);
 
-        $cleanFilename = preg_replace('/^[a-zA-Z0-9]+_/', '', basename($filePath));
-        $log = $pdo->prepare("INSERT INTO import_history (admin_id, filename, rows_total, rows_accepted, rows_rejected, status) VALUES (?, ?, ?, ?, ?, ?)");
-        $status = $failed > 0 ? ($success > 0 ? 'partial' : 'failed') : 'success';
-        $log->execute([$adminId, $cleanFilename, $success + $failed, $success, $failed, $status]);
-
-        return [
-            'success' => true, 
-            'inserted' => $success, 
-            'failed' => $failed,
-            'errors' => array_slice($errors, 0, 10),
-            'created_lookups' => $createdLookups,
-            'affected_destination_ids' => array_keys($affectedDestinations)
-        ];
+        return ['success' => true, 'inserted' => $success, 'failed' => $failed, 'errors' => array_slice($errors, 0, 10), 'created_lookups' => $createdLookups];
     }
 
     private static function logRejection(int $adminId, string $reason): void

@@ -58,15 +58,12 @@ function makeNationalRows(int $year, int $total): array
     return $rows;
 }
 
+// FIXED: This now generates ANNUAL rows for the Lifecycle algorithm
 function makeDestRows(string $id, string $name, int $year, int $total): array
 {
-    $perMonth = intdiv($total, 12);
-    $rem = $total - $perMonth * 12;
-    $rows = [];
-    for ($m = 1; $m <= 12; $m++) {
-        $rows[] = ['dest_id' => $id, 'dest_name' => $name, 'year' => $year, 'month' => $m, 'arrivals' => $perMonth + ($m == 12 ? $rem : 0)];
-    }
-    return $rows;
+    return [
+        ['dest_id' => $id, 'dest_name' => $name, 'year' => $year, 'arrivals' => $total]
+    ];
 }
 
 echo "===== Forecast: Linear series Jan 2023 - Dec 2024 (t = 1..24) =====\n";

@@ -12,21 +12,19 @@ final class RecommendationRepository
     {
         $pdo = Database::connection();
 
-        $stmt = $pdo->prepare("SELECT MAX(year) FROM destination_demand");
-        $stmt->execute();
-        $latestYear = (int)$stmt->fetchColumn();
-
-        $stmt = $pdo->prepare("
+                $stmt = $pdo->query("
             SELECT d.id, d.name, d.slug, d.image, d.description, d.avg_cost_npr as cost,
                    r.name as region_name,
-                   (SELECT SUM(dd.arrivals) FROM destination_demand dd WHERE dd.destination_id = d.id AND dd.year = :year) as popularity_arrivals,
+                   (SELECT SUM(dd.arrivals) 
+                    FROM destination_demand dd 
+                    LEFT JOIN import_history ih ON ih.id = dd.import_id
+                    WHERE dd.destination_id = d.id AND (ih.is_active = 1 OR dd.import_id IS NULL)) as popularity_arrivals,
                    (SELECT AVG(rating) FROM reviews WHERE destination_id = d.id) as avg_rating,
                    (SELECT COUNT(*) FROM reviews WHERE destination_id = d.id) as review_count
             FROM destinations d
             LEFT JOIN regions r ON r.id = d.region_id
             WHERE d.status = 'active'
         ");
-        $stmt->execute(['year' => $latestYear]);
         
         $destinations = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -65,7 +63,6 @@ final class RecommendationRepository
     public function getSidebarData(int $userId): array
     {
         $pdo = Database::connection();
-        
         $types = $pdo->query("SELECT id, name FROM interest_types ORDER BY name")->fetchAll(PDO::FETCH_ASSOC);
         $maxCost = (float)$pdo->query("SELECT MAX(avg_cost_npr) FROM destinations WHERE status = 'active'")->fetchColumn();
         if ($maxCost <= 0) $maxCost = 5000;
@@ -78,11 +75,6 @@ final class RecommendationRepository
         $stmt->execute([$userId]);
         $selectedInterests = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
-        return [
-            'types' => $types,
-            'max_cost' => $maxCost,
-            'profile' => $profile,
-            'selected_interests' => array_map('intval', $selectedInterests)
-        ];
+        return ['types' => $types, 'max_cost' => $maxCost, 'profile' => $profile, 'selected_interests' => array_map('intval', $selectedInterests)];
     }
 }

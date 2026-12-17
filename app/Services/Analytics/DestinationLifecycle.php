@@ -5,7 +5,7 @@ namespace App\Services\Analytics;
 
 final class DestinationLifecycle
 {
-    public function classify(array $nationalMonthlyData, array $destinationMonthlyData): array
+    public function classify(array $nationalMonthlyData, array $destinationAnnualData): array
     {
         $nationalByYear = [];
         foreach ($nationalMonthlyData as $r) {
@@ -39,40 +39,34 @@ final class DestinationLifecycle
         $nationalGrowth = (($nationalCurrent - $nationalPrev) / $nationalPrev) * 100;
 
         $destData = [];
-        foreach ($destinationMonthlyData as $r) {
+        foreach ($destinationAnnualData as $r) {
             $id = $r['dest_id'];
             $destData[$id]['name'] = $r['dest_name'];
-            $destData[$id]['years'][(int)$r['year']][(int)$r['month']] = (float)$r['arrivals'];
+            $destData[$id]['years'][(int)$r['year']] = (float)$r['arrivals'];
         }
 
         $complete = [];
         foreach ($destData as $id => $info) {
-            if (!isset($info['years'][$currentYear]) || count($info['years'][$currentYear]) < 12) continue;
-            if (!isset($info['years'][$previousYear]) || count($info['years'][$previousYear]) < 12) continue;
+            if (!isset($info['years'][$currentYear]) || !isset($info['years'][$previousYear])) continue;
 
-            $current = array_sum($info['years'][$currentYear]);
-            $previous = array_sum($info['years'][$previousYear]);
+            $current = $info['years'][$currentYear];
+            $previous = $info['years'][$previousYear];
 
             if ($previous <= 0) continue;
-            // Growth Formula
+
             $growth = (($current - $previous) / $previous) * 100;
-            // Market Share Formula
             $share = $nationalCurrent > 0 ? ($current / $nationalCurrent) * 100 : 0;
 
             $complete[$id] = [
-                'id' => $id,
-                'name' => $info['name'],
-                'current' => $current,
-                'previous' => $previous,
-                'growth' => $growth,
-                'share' => $share
+                'id' => $id, 'name' => $info['name'], 'current' => $current, 'previous' => $previous,
+                'growth' => $growth, 'share' => $share
             ];
         }
 
         if (empty($complete)) {
-            return ['status' => 'insufficient_data', 'reason' => 'No destination has complete 12-month data in both years.'];
+            return ['status' => 'insufficient_data', 'reason' => 'No destination has annual data for both years.'];
         }
-        // Cutoffs
+
         $growthCutoff = $nationalGrowth;
         $shareCutoff = array_sum(array_column($complete, 'share')) / count($complete);
 
@@ -87,23 +81,14 @@ final class DestinationLifecycle
             else $stage = 'Dog';
 
             $classified[] = [
-                'id' => $c['id'],
-                'name' => $c['name'],
-                'growth' => round($c['growth'], 4),
-                'share' => round($c['share'], 4),
-                'stage' => $stage
+                'id' => $c['id'], 'name' => $c['name'], 'growth' => round($c['growth'], 4), 'share' => round($c['share'], 4), 'stage' => $stage
             ];
         }
 
         return [
-            'status' => 'ok',
-            'reason' => '',
-            'current_year' => $currentYear,
-            'previous_year' => $previousYear,
-            'national_growth' => round($nationalGrowth, 4),
-            'growth_cutoff' => round($growthCutoff, 4),
-            'share_cutoff' => round($shareCutoff, 4),
-            'classified' => $classified
+            'status' => 'ok', 'reason' => '', 'current_year' => $currentYear, 'previous_year' => $previousYear,
+            'national_growth' => round($nationalGrowth, 4), 'growth_cutoff' => round($growthCutoff, 4),
+            'share_cutoff' => round($shareCutoff, 4), 'classified' => $classified
         ];
     }
 }

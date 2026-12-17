@@ -48,6 +48,8 @@ $router->get('/admin/dashboard', [$adminDash, 'index']);
 $import = new ImportController();
 $router->get('/admin/import', [$import, 'index']);
 $router->post('/admin/import/upload', [$import, 'upload']);
+$router->get('/admin/import/view/{id}', [$import, 'view']);       
+$router->post('/admin/import/toggle/{id}', [$import, 'toggle']); 
 
 $adminDest = new AdminDestination();
 $router->get('/admin/destinations', [$adminDest, 'index']);
@@ -59,6 +61,7 @@ $user = new UserController();
 $router->get('/admin/users', [$user, 'index']);
 $router->post('/admin/users/store', [$user, 'store']);
 $router->post('/admin/users/toggle/{id}', [$user, 'toggle']);
+ 
 
 $log = new LogController();
 $router->get('/admin/logs', [$log, 'index']);

@@ -52,15 +52,10 @@ final class DestinationController
         $stmt->execute([$id]);
         $destTypes = $stmt->fetchAll(\PDO::FETCH_COLUMN);
 
-        $stmt = $pdo->prepare("
-            SELECT GROUP_CONCAT(ELT(month_number, 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec') ORDER BY month_number SEPARATOR ', ') 
-            FROM destination_best_months WHERE destination_id = ?
-        ");
+        // Fetch the selected best months as an array of numbers
+        $stmt = $pdo->prepare("SELECT month_number FROM destination_best_months WHERE destination_id = ?");
         $stmt->execute([$id]);
-        $bestMonths = $stmt->fetchColumn();
-        if (empty($bestMonths)) {
-            $bestMonths = 'Not enough data yet';
-        }
+        $bestMonths = $stmt->fetchAll(\PDO::FETCH_COLUMN);
 
         $title = 'Edit Destination: ' . $dest['name'];
         $content = View::render('admin.destination_edit', [
@@ -111,6 +106,7 @@ final class DestinationController
         }
 
         $types = $_POST['types'] ?? [];
+        $bestMonths = $_POST['best_months'] ?? []; // Get selected months
 
         $stmt = $pdo->prepare("SELECT region_id, image, status FROM destinations WHERE id = ?");
         $stmt->execute([$id]);
@@ -211,6 +207,13 @@ final class DestinationController
                 $stmt->execute([$id, $typeId]);
             }
 
+            // Save the selected Best Months
+            $pdo->prepare("DELETE FROM destination_best_months WHERE destination_id = ?")->execute([$id]);
+            $stmt = $pdo->prepare("INSERT INTO destination_best_months (destination_id, month_number) VALUES (?, ?)");
+            foreach ($bestMonths as $month) {
+                $stmt->execute([$id, (int)$month]);
+            }
+
             $pdo->commit();
 
             if ($oldImagePath && is_file($oldImagePath)) {
@@ -230,34 +233,37 @@ final class DestinationController
     }
 
     public function toggleStatus(int $id): void
-    {
-        Auth::requireRole('admin');
-        CSRF::checkOrAbort($_POST['_csrf'] ?? null);
+{
+    Auth::requireRole('admin');
+    CSRF::checkOrAbort($_POST['_csrf'] ?? null);
 
-        $pdo = Database::connection();
-        $stmt = $pdo->prepare("SELECT status, region_id, avg_cost_npr FROM destinations WHERE id = ?");
-        $stmt->execute([$id]);
-        $dest = $stmt->fetch();
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare("SELECT status, region_id, avg_cost_npr FROM destinations WHERE id = ?");
+    $stmt->execute([$id]);
+    $dest = $stmt->fetch();
 
-        if ($dest['status'] === 'pending' || $dest['status'] === 'inactive') {
-            $stmtType = $pdo->prepare("SELECT COUNT(*) FROM destination_types WHERE destination_id = ?");
-            $stmtType->execute([$id]);
-            $typeCount = (int)$stmtType->fetchColumn();
-            
-            if (!$dest['region_id'] || $dest['avg_cost_npr'] <= 0 || $typeCount === 0) {
-                flash('error', 'Cannot activate: Destination requires region, cost > 0, and at least one type.');
-                redirect('admin/destinations');
-            }
-            $newStatus = 'active';
-            $stmt = $pdo->prepare("UPDATE destinations SET status = ?, activated_at = NOW() WHERE id = ?");
-            $stmt->execute([$newStatus, $id]);
-        } else {
-            $newStatus = 'inactive';
-            $stmt = $pdo->prepare("UPDATE destinations SET status = ? WHERE id = ?");
-            $stmt->execute([$newStatus, $id]);
+    if ($dest['status'] === 'pending' || $dest['status'] === 'inactive') {
+        $stmtType = $pdo->prepare("SELECT COUNT(*) FROM destination_types WHERE destination_id = ?");
+        $stmtType->execute([$id]);
+        $typeCount = (int)$stmtType->fetchColumn();
+
+        if (!$dest['region_id'] || $dest['avg_cost_npr'] <= 0 || $typeCount === 0) {
+            flash('error', 'Cannot activate: Destination requires region, cost > 0, and at least one type.');
+            redirect('admin/destinations');
         }
 
-        flash('success', 'Destination status changed to ' . $newStatus);
-        redirect('admin/destinations');
+        $newStatus = 'active';
+        // FIX: Use PHP time (Asia/Kathmandu) so it matches dashboard's data-initial-since
+        $now = date('Y-m-d H:i:s');
+        $stmt = $pdo->prepare("UPDATE destinations SET status = ?, activated_at = ? WHERE id = ?");
+        $stmt->execute([$newStatus, $now, $id]);
+    } else {
+        $newStatus = 'inactive';
+        $stmt = $pdo->prepare("UPDATE destinations SET status = ? WHERE id = ?");
+        $stmt->execute([$newStatus, $id]);
     }
+
+    flash('success', 'Destination status changed to ' . $newStatus);
+    redirect('admin/destinations');
+}
 }
